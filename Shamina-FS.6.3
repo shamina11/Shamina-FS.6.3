@@ -1,0 +1,98 @@
+// ===============================
+// Account Transfer System in Node.js
+// Without Database Transactions
+// ===============================
+
+const express = require('express');
+const mongoose = require('mongoose');
+const bodyParser = require('body-parser');
+
+const app = express();
+app.use(bodyParser.json());
+
+// ===============================
+// MongoDB Connection
+// ===============================
+mongoose
+  .connect('mongodb://127.0.0.1:27017/bankDB')
+  .then(() => console.log('✅ MongoDB Connected'))
+  .catch(err => console.log('❌ DB Connection Error:', err));
+
+// ===============================
+// Account Model
+// ===============================
+const accountSchema = new mongoose.Schema({
+  name: { type: String, required: true },
+  balance: { type: Number, required: true, min: 0 }
+});
+
+const Account = mongoose.model('Account', accountSchema);
+
+// ===============================
+// API: Create Sample Accounts
+// ===============================
+app.get('/seed', async (req, res) => {
+  try {
+    await Account.deleteMany({});
+    await Account.insertMany([
+      { name: 'Alice', balance: 1000 },
+      { name: 'Bob', balance: 500 }
+    ]);
+    res.json({ message: '✅ Sample accounts created' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to seed data' });
+  }
+});
+
+// ===============================
+// API: Transfer Money
+// ===============================
+app.post('/transfer', async (req, res) => {
+  const { from, to, amount } = req.body;
+
+  // 1️⃣ Basic input validation
+  if (!from || !to || !amount || amount <= 0) {
+    return res.status(400).json({ error: 'Invalid input data' });
+  }
+
+  try {
+    // 2️⃣ Find both accounts
+    const sender = await Account.findOne({ name: from });
+    const receiver = await Account.findOne({ name: to });
+
+    // 3️⃣ Validate accounts
+    if (!sender) return res.status(404).json({ error: 'Sender not found' });
+    if (!receiver) return res.status(404).json({ error: 'Receiver not found' });
+    if (sender._id.equals(receiver._id))
+      return res.status(400).json({ error: 'Cannot transfer to same account' });
+
+    // 4️⃣ Check sender balance
+    if (sender.balance < amount) {
+      return res.status(400).json({ error: 'Insufficient balance' });
+    }
+
+    // 5️⃣ Sequential updates (no transactions)
+    sender.balance -= amount;
+    await sender.save();
+
+    receiver.balance += amount;
+    await receiver.save();
+
+    res.status(200).json({
+      message: '✅ Transfer successful',
+      sender: { name: sender.name, balance: sender.balance },
+      receiver: { name: receiver.name, balance: receiver.balance }
+    });
+  } catch (err) {
+    console.error('❌ Transfer error:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ===============================
+// Start Server
+// ===============================
+app.listen(3000, () => {
+  console.log('🚀 Server running on port 3000');
+});
